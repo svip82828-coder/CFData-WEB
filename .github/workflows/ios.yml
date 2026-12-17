@@ -1,0 +1,79 @@
+name: ios-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths:
+      - 'ios/**'
+      - 'internal/iosbridge/**'
+      - 'internal/runtimepath/**'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: 获取内嵌 CA + 构建前端
+        run: |
+          sh scripts/fetch-ca.sh --force
+          (cd web && npm ci && npm run build)
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 构建 Go iOS 静态库（c-archive）
+        run: |
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          CC="$(xcrun --sdk iphoneos -f clang) -arch arm64 -isysroot $SDK -miphoneos-version-min=15.0"
+          mkdir -p ios
+          CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="$CC" \
+            go build -trimpath -buildmode=c-archive -tags ios \
+            -ldflags="-s -w -X main.version=ios" \
+            -o ios/libcfdata.a ./internal/iosbridge
+          ls -la ios
+          head -40 ios/libcfdata.h
+
+      - name: xcodegen + xcodebuild
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild -project CFData.xcodeproj -scheme CFData -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build
+
+      - name: 打包未签名 IPA
+        run: |
+          APP=$(find ios/build/Build/Products -maxdepth 2 -name 'CFData.app' -type d | head -1)
+          echo "APP=$APP"
+          test -d "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry CFData-ios-unsigned.ipa Payload)
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CFData-ios-unsigned
+          path: out/CFData-ios-unsigned.ipa

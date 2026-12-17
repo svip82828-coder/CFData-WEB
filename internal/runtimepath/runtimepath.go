@@ -34,9 +34,10 @@ func BaseDir() string {
 
 // platformBaseDir 按运行平台解析基准目录；空串表示需要回退通用逻辑。
 func platformBaseDir() string {
-	if runtime.GOOS == "android" {
-		// Android 的进程 cwd 由 MainActivity 切换到 filesDir；此时不依赖可执行文件
-		// 路径（libcfdata.so 位于只读/非预期目录）。
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		// Android 的进程 cwd 由 MainActivity 切换到 filesDir；iOS 的 cwd 由 Swift 壳
+		// 切到应用容器 Documents（可写）。两者都不依赖可执行文件路径（App 包里只读/
+		// 非预期目录）。
 		wd, err := os.Getwd()
 		if err != nil || strings.TrimSpace(wd) == "" {
 			return ""
