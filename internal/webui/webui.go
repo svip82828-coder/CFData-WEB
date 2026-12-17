@@ -17,6 +17,12 @@ import (
 //go:embed all:dist
 var distFS embed.FS
 
+// simpleHTML 是内嵌的「简易版」页面（/simple）：一个页面下拉选 官方优选 / 三方优选，
+// 只保留最常用的参数和开始/停止/进度/结果，给手机端和不熟悉完整设置的人用。
+//
+//go:embed simple.html
+var simpleHTML []byte
+
 // FS 返回以 dist 为根的只读文件系统。
 //
 // 仅供 embed 与本地检查使用；服务请求应通过 Handler/HandlerFor。
@@ -63,6 +69,13 @@ func handlerFor(fsys fs.FS, version string) http.Handler {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		if r.URL.Path == "/simple" || r.URL.Path == "/simple/" {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			http.ServeContent(w, r, "simple.html", time.Time{}, bytes.NewReader(simpleHTML))
 			return
 		}
 

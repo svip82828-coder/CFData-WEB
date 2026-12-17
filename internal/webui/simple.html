@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CFData 简易版</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#1d2129; --sub:#6b7280; --bd:#e5e7eb; --pri:#2563eb; --ok:#16a34a; --err:#dc2626; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1216; --card:#171b22; --fg:#e5e7eb; --sub:#9aa4b2; --bd:#2a3038; --pri:#3b82f6; --ok:#22c55e; --err:#f87171; } }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; padding-bottom: 32px; }
+  header { padding: 14px 16px 6px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size: 18px; margin: 0; }
+  .conn { font-size: 12px; color: var(--sub); }
+  .conn.ok { color: var(--ok); }
+  .conn.bad { color: var(--err); }
+  main { padding: 0 14px; display:grid; gap:12px; max-width: 720px; margin: 0 auto; }
+  .card { background: var(--card); border:1px solid var(--bd); border-radius:14px; padding:14px; }
+  label { display:block; font-size:13px; color: var(--sub); margin: 8px 0 4px; }
+  select, input[type=number], input[type=text], textarea { width:100%; padding:10px 12px; border:1px solid var(--bd); border-radius:10px; background: transparent; color: var(--fg); font-size:15px; }
+  textarea { min-height: 110px; resize: vertical; }
+  .row { display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; }
+  .row.two { grid-template-columns: repeat(2, 1fr); }
+  .check { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--fg); margin-top:10px; }
+  .check input { width:18px; height:18px; }
+  .actions { display:flex; gap:10px; margin-top:14px; }
+  button { flex:1; padding:12px; border:0; border-radius:10px; font-size:16px; font-weight:600; background: var(--pri); color:#fff; }
+  button.sec { background: var(--bd); color: var(--fg); }
+  button:disabled { opacity:.45; }
+  .status { margin-top:12px; font-size:13px; color:var(--sub); min-height: 20px; word-break: break-word; }
+  .status b { color: var(--fg); }
+  progress { width:100%; height:8px; margin-top:8px; accent-color: var(--pri); }
+  .stats { display:flex; flex-wrap:wrap; gap:12px; margin-top:6px; font-size:12px; color: var(--sub); }
+  h2 { font-size:15px; margin:0 0 8px; }
+  .tablewrap { max-height: 52vh; overflow:auto; -webkit-overflow-scrolling: touch; margin-top:8px; border:1px solid var(--bd); border-radius:10px; }
+  table { width:100%; border-collapse: collapse; font-size:12px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--bd); white-space:nowrap; }
+  th { position:sticky; top:0; background: var(--card); color: var(--sub); font-weight:500; }
+  td.n { text-align:right; }
+  .muted { color: var(--sub); }
+  .err { color: var(--err); }
+  .ok { color: var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <h1>CFData 简易版</h1>
+  <span id="conn" class="conn">连接中…</span>
+</header>
+<main>
+  <section class="card">
+    <label for="mode">优选方式</label>
+    <select id="mode">
+      <option value="official">官方优选</option>
+      <option value="nsb">三方优选</option>
+    </select>
+
+    <div id="officialFields">
+      <div class="row">
+        <div><label for="oPort">端口</label><input id="oPort" type="number" min="1" max="65535"></div>
+        <div><label for="oThreads">线程</label><input id="oThreads" type="number" min="1"></div>
+        <div><label for="oDelay">延迟上限(ms)</label><input id="oDelay" type="number" min="1"></div>
+      </div>
+      <label class="check"><input id="oAutoTest" type="checkbox" checked> 扫描后自动详细测试 + 测速</label>
+    </div>
+
+    <div id="nsbFields" hidden>
+      <label for="nMixed">目标（每行一个 IP / 域名 / IP:端口 / 完整 URL）</label>
+      <textarea id="nMixed" placeholder="例如：&#10;1.1.1.1&#10;example.com:8443&#10;https://example.com/xxx"></textarea>
+      <div class="row">
+        <div><label for="nPort">默认端口</label><input id="nPort" type="number" min="1" max="65535"></div>
+        <div><label for="nThreads">线程</label><input id="nThreads" type="number" min="1"></div>
+        <div><label for="nDelay">延迟上限(ms)</label><input id="nDelay" type="number" min="1"></div>
+      </div>
+      <label class="check"><input id="nTls" type="checkbox"> 使用 TLS</label>
+    </div>
+
+    <div class="actions">
+      <button id="btnStart">开始</button>
+      <button id="btnStop" class="sec" disabled>停止</button>
+    </div>
+    <div id="status" class="status"></div>
+    <progress id="bar" max="100" value="0"></progress>
+    <div id="stats" class="stats"></div>
+  </section>
+
+  <section class="card">
+    <h2>结果 <span id="resultCount" class="muted"></span></h2>
+    <div class="actions" style="margin-top:4px">
+      <button id="btnExport" class="sec" disabled>导出 CSV</button>
+      <button id="btnClear" class="sec">清空</button>
+    </div>
+    <div class="tablewrap">
+      <table id="tbl">
+        <thead id="thead"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  var state = {
+    ws: null,
+    connected: false,
+    seq: 0,
+    cfg: null,
+    mode: 'official',
+    running: false,
+    phase: '',
+    message: '',
+    percent: 0,
+    stats: null,
+    scanResults: [],
+    testResults: [],
+    nsbResults: [],
+    autoTestTurn: 'idle', // official: idle | scanning | testing
+    pendingLast: null,
+  };
+
+  // ---------- WebSocket ----------
+  function wsUrl() {
+    var p = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return p + '//' + location.host + '/ws';
+  }
+
+  function connect() {
+    try { state.ws = new WebSocket(wsUrl()); } catch (e) { setConn(false, '无法连接'); scheduleReconnect(); return; }
+    state.ws.onopen = function () {
+      setConn(true);
+      state.seq += 1;
+      send('config/get', {});
+      send('task/query', {});
+      send('result/last_query', { mode: state.mode });
+    };
+    state.ws.onclose = function () { setConn(false); scheduleReconnect(); };
+    state.ws.onerror = function () { setConn(false); };
+    state.ws.onmessage = function (ev) { handleMessage(ev.data); };
+  }
+
+  var reconnectTimer = null;
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, 2000);
+  }
+
+  function send(type, data) {
+    if (!state.ws || state.ws.readyState !== 1) return false;
+    var id = String(++state.seq);
+    state.ws.send(JSON.stringify({ v: 2, type: type, id: id, data: data || {} }));
+    return true;
+  }
+
+  function setConn(ok, text) {
+    state.connected = ok;
+    var el = $('conn');
+    el.className = 'conn ' + (ok ? 'ok' : 'bad');
+    el.textContent = text || (ok ? '已连接' : '已断开');
+    updateButtons();
+  }
+
+  // ---------- helpers ----------
+  function fmt(v) {
+    if (v === null || v === undefined) return '';
+    return String(v);
+  }
+  function str(v) { return (v === null || v === undefined) ? '' : String(v); }
+
+  function showToast(text, isErr) {
+    var el = $('status');
+    el.className = 'status' + (isErr ? ' err' : '');
+    el.innerHTML = '';
+    var b = document.createElement('b');
+    b.textContent = text;
+    el.appendChild(b);
+  }
+
+  // ---------- 配置 ----------
+  function applyConfig(cfg) {
+    if (!cfg) return;
+    state.cfg = cfg;
+    if ($('oPort').value === '' && cfg.official) $('oPort').value = cfg.official.port;
+    if ($('oThreads').value === '' && cfg.official) $('oThreads').value = cfg.official.threads;
+    if ($('oDelay').value === '' && cfg.official) $('oDelay').value = cfg.official.delay;
+    if ($('nPort').value === '' && cfg.nsb) $('nPort').value = cfg.nsb.fallbackPort;
+    if ($('nThreads').value === '' && cfg.nsb) $('nThreads').value = cfg.nsb.threads;
+    if ($('nDelay').value === '' && cfg.nsb) $('nDelay').value = cfg.nsb.delay;
+    if ($('nTls').checked === false && cfg.nsb) $('nTls').checked = !!cfg.nsb.tls;
+  }
+
+  function num(id, fallback) {
+    var n = parseInt($(id).value, 10);
+    return isFinite(n) && n > 0 ? n : fallback;
+  }
+
+  function currentOfficialOverride() {
+    var cfg = state.cfg || {};
+    var o = cfg.official || {};
+    var sp = o.speed || { url: '', threads: 0, minMB: 0, limit: 0 };
+    return {
+      scan: { mode: (cfg.scan && cfg.scan.mode) || 'tcping' },
+      official: {
+        ipType: o.ipType || 4,
+        threads: num('oThreads', o.threads || 200),
+        port: num('oPort', o.port || 443),
+        delay: num('oDelay', o.delay || 500),
+        dc: '',
+        speed: { url: sp.url || '', threads: sp.threads || 0, minMB: sp.minMB || 0, limit: sp.limit || 0 },
+      },
+    };
+  }
+
+  function currentNsbOverride() {
+    var cfg = state.cfg || {};
+    var n = cfg.nsb || {};
+    var sp = n.speed || { url: '', threads: 0, minMB: 0, limit: 0 };
+    return {
+      nsb: {
+        file: '',
+        sourceURL: '',
+        mixed: $('nMixed').value || '',
+        fallbackPort: num('nPort', n.fallbackPort || 443),
+        threads: num('nThreads', n.threads || 100),
+        delay: num('nDelay', n.delay || 500),
+        dc: '',
+        tls: $('nTls').checked,
+        compact: n.compact === true,
+        resultLimit: n.resultLimit || 0,
+        speed: { url: sp.url || '', threads: sp.threads || 0, minMB: sp.minMB || 0, limit: sp.limit || 0 },
+      },
+    };
+  }
+
+  // ---------- 操作 ----------
+  function startTask() {
+    if (!state.connected || state.running) return;
+    if (state.mode === 'official') {
+      state.scanResults = [];
+      state.testResults = [];
+      state.autoTestTurn = 'scanning';
+      state.running = true;
+      state.phase = '扫描准备';
+      state.percent = 0;
+      send('official/start', { config: currentOfficialOverride() });
+      renderAll();
+      return;
+    }
+    if (!$('nMixed').value.trim()) { showToast('请先填写目标（每行一个 IP / 域名 / URL）', true); return; }
+    state.nsbResults = [];
+    state.running = true;
+    state.phase = '开始';
+    state.percent = 0;
+    send('nsb/start', { config: currentNsbOverride() });
+    renderAll();
+  }
+
+  function stopTask() {
+    if (!state.connected) return;
+    send('task/stop', {});
+  }
+
+  // ---------- 事件处理 ----------
+  function handleMessage(raw) {
+    var env;
+    try { env = JSON.parse(raw); } catch (e) { return; }
+    if (!env || !env.type) return;
+    var d = env.data || {};
+
+    switch (env.type) {
+      case 'config/init':
+      case 'config/data':
+        applyConfig(d.config);
+        break;
+      case 'config/saved':
+        if (d.success === false) showToast('配置保存失败：' + str(d.message), true);
+        break;
+      case 'task/snapshot':
+      case 'official/progress':
+      case 'nsb/progress':
+        if (d.snapshot) applySnapshot(d.snapshot);
+        break;
+      case 'official/result':
+        if (d.result) { state.scanResults.push(d.result); state.running = true; renderResults(); }
+        break;
+      case 'official/test_result':
+      case 'speed/result':
+        if (d.result) { state.testResults.push(d.result); renderResults(); }
+        break;
+      case 'nsb/result':
+        if (d.result) { state.nsbResults.push(d.result); state.running = true; renderResults(); }
+        break;
+      case 'official/complete':
+        if (d.snapshot) applySnapshot(d.snapshot);
+        state.running = false;
+        if (state.mode === 'official' && state.autoTestTurn === 'scanning' && d.outcome === 'complete' && $('oAutoTest').checked && state.scanResults.length > 0) {
+          var ips = [];
+          var seen = {};
+          for (var i = 0; i < state.scanResults.length; i++) {
+            var ip = state.scanResults[i].ip;
+            if (ip && !seen[ip]) { seen[ip] = 1; ips.push(ip); }
+          }
+          state.autoTestTurn = 'testing';
+          state.running = true;
+          send('official/test', { ips: ips, candidates: state.scanResults, config: currentOfficialOverride() });
+          showToast('扫描完成，开始详细测试（共 ' + ips.length + ' 个 IP）');
+        } else if (state.autoTestTurn === 'testing') {
+          state.autoTestTurn = 'idle';
+        }
+        break;
+      case 'nsb/complete':
+        if (d.snapshot) applySnapshot(d.snapshot);
+        state.running = false;
+        break;
+      case 'task/ended':
+        if (d.snapshot) applySnapshot(d.snapshot);
+        state.running = false;
+        break;
+      case 'nsb/start_failed':
+        state.running = false;
+        state.autoTestTurn = 'idle';
+        showToast(str(d.message || '启动失败'), true);
+        break;
+      case 'system/error':
+        showToast(str(d.message || '出错'), true);
+        break;
+      case 'result/last':
+        if (d && d.mode === state.mode) {
+          state.pendingLast = d;
+          if (d.scans && d.scans.length && state.scanResults.length === 0) state.scanResults = d.scans.slice();
+          if (d.tests && d.tests.length && state.testResults.length === 0) state.testResults = d.tests.slice();
+          if (d.nsb && d.nsb.length && state.nsbResults.length === 0) state.nsbResults = d.nsb.slice();
+          renderResults();
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  function applySnapshot(s) {
+    state.running = !!s.running;
+    state.phase = str(s.phase);
+    state.message = str(s.message);
+    state.percent = Number(s.percent) || 0;
+    state.stats = s;
+    updateStatus();
+    updateButtons();
+  }
+
+  // ---------- 渲染 ----------
+  function updateStatus() {
+    var el = $('status');
+    el.className = 'status';
+    el.innerHTML = '';
+    var parts = [];
+    if (state.phase) parts.push(state.phase);
+    if (state.message) parts.push(state.message);
+    if (parts.length === 0) parts.push(state.connected ? '就绪' : '连接中…');
+    el.textContent = parts.join(' · ');
+    $('bar').value = Math.max(0, Math.min(100, state.percent || 0));
+    var st = state.stats;
+    if (st) {
+      $('stats').textContent =
+        '进度 ' + (st.current || 0) + '/' + (st.total || 0) +
+        ' · 命中 ' + (st.resultCount || 0) +
+        (st.speedCount ? ' · 测速 ' + st.speedCount : '') +
+        (st.scanTotal ? ' · 扫描 ' + (st.scanSuccess || 0) + '/' + st.scanTotal : '');
+    } else {
+      $('stats').textContent = '';
+    }
+  }
+
+  function updateButtons() {
+    $('btnStart').disabled = !state.connected || state.running;
+    $('btnStop').disabled = !state.connected || !state.running;
+  }
+
+  function renderAll() { updateStatus(); updateButtons(); renderResults(); }
+
+  function renderResults() {
+    var rows = [];
+    var cols = [];
+    if (state.mode === 'official') {
+      if (state.testResults.length > 0) {
+        cols = ['IP', '端口', '最小', '平均', '最大', '丢包', '速度', '地区', 'DC'];
+        rows = state.testResults.map(function (r) {
+          return [r.ip, r.port, r.minLatency, r.avgLatency, r.maxLatency,
+            r.lossRate, r.speed, r.region || r.city || '', r.dc || ''];
+        });
+      } else {
+        cols = ['IP', '端口', '延迟', '地区', 'DC'];
+        rows = state.scanResults.map(function (r) {
+          return [r.ip, r.port, r.latencyStr, r.region || r.city || '', r.dc || ''];
+        });
+      }
+    } else {
+      cols = ['IP', '端口', 'TLS', '延迟', '丢包', '速度', '地区', 'DC'];
+      rows = state.nsbResults.map(function (r) {
+        return [r.ip, r.port, r.tls, r.latency, r.lossRate, r.speed, r.region || r.city || '', r.dc || ''];
+      });
+    }
+    var thead = $('thead'); var tbody = $('tbody');
+    thead.innerHTML = '';
+    var tr = document.createElement('tr');
+    cols.forEach(function (c) { var th = document.createElement('th'); th.textContent = c; tr.appendChild(th); });
+    thead.appendChild(tr);
+    tbody.innerHTML = '';
+    var max = 500;
+    for (var i = Math.min(rows.length, max) - 1; i >= 0; i--) {
+      var r = rows[i];
+      var tr2 = document.createElement('tr');
+      r.forEach(function (v, idx) {
+        var td = document.createElement('td');
+        td.textContent = fmt(v);
+        if (idx <= 2) td.className = 'n';
+        tr2.appendChild(td);
+      });
+      tbody.appendChild(tr2);
+    }
+    $('resultCount').textContent = rows.length ? '（' + rows.length + ' 条）' : '';
+    $('btnExport').disabled = rows.length === 0;
+  }
+
+  function csvCell(v) {
+    var s = fmt(v);
+    if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function exportCsv() {
+    var rows = [];
+    var header = [];
+    if (state.mode === 'official') {
+      if (state.testResults.length > 0) {
+        header = ['ip', 'port', 'minLatency', 'avgLatency', 'maxLatency', 'lossRate', 'speed', 'region', 'city', 'dc'];
+        rows = state.testResults.map(function (r) { return [r.ip, r.port, r.minLatency, r.avgLatency, r.maxLatency, r.lossRate, r.speed, r.region, r.city, r.dc]; });
+      } else {
+        header = ['ip', 'port', 'latency', 'region', 'city', 'dc'];
+        rows = state.scanResults.map(function (r) { return [r.ip, r.port, r.latencyStr, r.region, r.city, r.dc]; });
+      }
+    } else {
+      header = ['ip', 'port', 'tls', 'latency', 'lossRate', 'speed', 'region', 'city', 'dc'];
+      rows = state.nsbResults.map(function (r) { return [r.ip, r.port, r.tls, r.latency, r.lossRate, r.speed, r.region, r.city, r.dc]; });
+    }
+    if (rows.length === 0) return;
+    var lines = [header.join(',')];
+    rows.forEach(function (r) { lines.push(r.map(csvCell).join(',')); });
+    var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'cfdata-' + state.mode + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ---------- 绑定 ----------
+  $('mode').addEventListener('change', function () {
+    state.mode = this.value;
+    if (state.mode === 'official') {
+      $('officialFields').hidden = false;
+      $('nsbFields').hidden = true;
+    } else {
+      $('officialFields').hidden = true;
+      $('nsbFields').hidden = false;
+    }
+    send('result/last_query', { mode: state.mode });
+    renderResults();
+  });
+  $('btnStart').addEventListener('click', startTask);
+  $('btnStop').addEventListener('click', stopTask);
+  $('btnExport').addEventListener('click', exportCsv);
+  $('btnClear').addEventListener('click', function () {
+    state.scanResults = [];
+    state.testResults = [];
+    state.nsbResults = [];
+    state.stats = null;
+    renderResults();
+  });
+
+  connect();
+})();
+</script>
+</body>
+</html>

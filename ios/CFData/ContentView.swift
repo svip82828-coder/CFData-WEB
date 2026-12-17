@@ -4,7 +4,7 @@ import Darwin
 
 /// 内嵌 Go 后端（internal/iosbridge）：CFStart 启动本地 Web 服务，WKWebView 再加载它。
 private let backendAddr = "127.0.0.1:13335"
-private let backendURL = URL(string: "http://127.0.0.1:13335/")!
+private let backendURL = URL(string: "http://127.0.0.1:13335/simple")!
 
 final class BackendModel: ObservableObject {
     enum State {
