@@ -67,6 +67,9 @@
     <div id="nsbFields" hidden>
       <label for="nMixed">目标（每行一个 IP / 域名 / IP:端口 / 完整 URL）</label>
       <textarea id="nMixed" placeholder="例如：&#10;1.1.1.1&#10;example.com:8443&#10;https://example.com/xxx"></textarea>
+      <label for="nFile">或上传文件（txt / csv，每行一个目标；会写入上面的文本框）</label>
+      <input id="nFile" type="file" accept=".txt,.csv,text/*">
+      <div id="nFileInfo" class="muted" style="font-size:12px"></div>
       <div class="row">
         <div><label for="nPort">默认端口</label><input id="nPort" type="number" min="1" max="65535"></div>
         <div><label for="nThreads">线程</label><input id="nThreads" type="number" min="1"></div>
@@ -96,6 +99,10 @@
         <tbody id="tbody"></tbody>
       </table>
     </div>
+    <details style="margin-top:10px">
+      <summary class="muted" style="font-size:13px">最近日志</summary>
+      <pre id="logs" style="font-size:11px;white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto;margin:6px 0 0;color:var(--sub)"></pre>
+    </details>
   </section>
 </main>
 
@@ -120,6 +127,7 @@
     nsbResults: [],
     autoTestTurn: 'idle', // official: idle | scanning | testing
     pendingLast: null,
+    logs: [],
   };
 
   // ---------- WebSocket ----------
@@ -296,6 +304,7 @@
       case 'official/complete':
         if (d.snapshot) applySnapshot(d.snapshot);
         state.running = false;
+        if (d.outcome && d.outcome !== 'complete') showToast('任务结束：' + d.outcome + (d.error ? ' · ' + d.error : ''), true);
         if (state.mode === 'official' && state.autoTestTurn === 'scanning' && d.outcome === 'complete' && $('oAutoTest').checked && state.scanResults.length > 0) {
           var ips = [];
           var seen = {};
@@ -314,10 +323,21 @@
       case 'nsb/complete':
         if (d.snapshot) applySnapshot(d.snapshot);
         state.running = false;
+        if (d.outcome && d.outcome !== 'complete') showToast('任务结束：' + d.outcome + (d.error ? ' · ' + d.error : ''), true);
         break;
       case 'task/ended':
         if (d.snapshot) applySnapshot(d.snapshot);
         state.running = false;
+        break;
+      case 'system/log':
+        if (d && d.message) {
+          var lv = str(d.level || 'info');
+          var line = (d.time ? str(d.time).slice(11, 19) + ' ' : '') + lv + (d.scope ? ' [' + d.scope + '] ' : ' ') + str(d.message);
+          state.logs.push(line);
+          if (state.logs.length > 80) state.logs.shift();
+          $('logs').textContent = state.logs.join('\n');
+          if (lv === 'error') showToast(str(d.message), true);
+        }
         break;
       case 'nsb/start_failed':
         state.running = false;
@@ -470,6 +490,19 @@
     }
     send('result/last_query', { mode: state.mode });
     renderResults();
+  });
+  $('nFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var text = String(reader.result || '').replace(/^\uFEFF/, '');
+      var box = $('nMixed');
+      box.value = box.value.trim() ? box.value.trim() + '\n' + text : text;
+      var lines = text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
+      $('nFileInfo').textContent = '已读取 ' + f.name + '（' + lines.length + ' 行）';
+    };
+    reader.readAsText(f);
   });
   $('btnStart').addEventListener('click', startTask);
   $('btnStop').addEventListener('click', stopTask);
