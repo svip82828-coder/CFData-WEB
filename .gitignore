@@ -50,8 +50,8 @@ ip.txt
 ips-v4.txt
 ips-v6.txt
 # 例外：打包进 Go 二进制的官方 IP 段需要入库
-!internal/transport/ws/bundled/ips-v4.txt
-!internal/transport/ws/bundled/ips-v6.txt
+!internal/iosbridge/bundled/ips-v4.txt
+!internal/iosbridge/bundled/ips-v6.txt
 *_failures.csv
 /*-scan.csv
 /*-test.csv

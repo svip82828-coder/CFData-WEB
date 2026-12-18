@@ -1,4 +1,4 @@
-//go:build ios
+﻿//go:build ios
 
 package main
 
@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -31,6 +32,39 @@ import (
 	"github.com/PoemMisty/CFData-WEB/internal/transport/ws"
 	"github.com/PoemMisty/CFData-WEB/internal/webui"
 )
+
+// 内置的官方 IP 段与位置数据（打包进 iOS 后端二进制）：不再依赖启动时
+// 从 ip.609909.xyz 下载，设备网络受限时官方扫描也能秒开。
+//
+//go:embed bundled/ips-v4.txt
+var bundledIPsV4 string
+
+//go:embed bundled/ips-v6.txt
+var bundledIPsV6 string
+
+//go:embed bundled/locations.json
+var bundledLocations []byte
+
+// writeBundledAssets 把内置资产写到运行基准目录（已存在不覆盖：
+// 本地/上次下载的优先）。
+func writeBundledAssets() {
+	files := map[string][]byte{
+		"ips-v4.txt":     []byte(bundledIPsV4),
+		"ips-v6.txt":     []byte(bundledIPsV6),
+		"locations.json": bundledLocations,
+	}
+	for name, data := range files {
+		if len(data) == 0 {
+			continue
+		}
+		if _, err := os.Stat(name); err == nil {
+			continue
+		}
+		if err := os.WriteFile(name, data, 0o644); err != nil {
+			log.Printf("写入内置 %s 失败: %v", name, err)
+		}
+	}
+}
 
 // 下面的 Web 启动装配逻辑与 cmd/cfdata/main.go 保持一致（cmd 是 package main
 // 不能 import，这里复制一份给 iOS 壳内嵌启动用）。
@@ -238,6 +272,8 @@ func start(dir, addr string) error {
 			return fmt.Errorf("切换工作目录失败: %w", err)
 		}
 	}
+	// 运行基准目录（cwd）写内置官方 IP 段/位置数据，官方扫描不用先联网下载。
+	writeBundledAssets()
 	if addr == "" {
 		addr = defaultAddr
 	}

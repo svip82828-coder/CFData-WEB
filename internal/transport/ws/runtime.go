@@ -2,13 +2,11 @@ package ws
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/PoemMisty/CFData-WEB/internal/config"
@@ -44,18 +42,6 @@ const (
 //
 // 与请求上下文配合：ctx 取消会立即中止请求，客户端超时则兜底约束最长耗时。
 const locationsDownloadTimeout = 10 * time.Second
-
-// 内置的官方 IP 段与位置数据（打包进二进制）：iOS / 离线 / 下载源不可达时
-// 官方扫描不再因为前两步网络失败而直接报错。
-//
-//go:embed bundled/ips-v4.txt
-var bundledIPsV4 string
-
-//go:embed bundled/ips-v6.txt
-var bundledIPsV6 string
-
-//go:embed bundled/locations.json
-var bundledLocations []byte
 
 // officialIPDownloadTimeout 是官方 IP 段缺失时下载客户端的整体超时。
 //
@@ -124,22 +110,17 @@ func officialSource(ipType int) scan.Source {
 // 注入统一根证书池的客户端（netx.DefaultTransportWithRootCAs）；处理器应传入
 // managementHTTPClient 以让运行期代理生效。
 func officialSourceWithClient(ipType int, client *http.Client) scan.Source {
-	file, bundled, url := officialIPsV4File, bundledIPsV4, officialIPsV4URL
 	if ipType == 6 {
-		file, bundled, url = officialIPsV6File, bundledIPsV6, officialIPsV6URL
+		return scan.FileOrURLSource{
+			LocalPath: officialIPsV6File,
+			URL:       officialIPsV6URL,
+			Client:    client,
+			Cache:     true,
+		}
 	}
-	// 本地文件（用户放置/上次下载）优先。
-	if b, err := os.ReadFile(runtimepath.Resolve(file)); err == nil && len(strings.TrimSpace(string(b))) > 0 {
-		return scan.BytesSource(b)
-	}
-	// 其次用打包进二进制的 IP 段（秒开，不再依赖 ip.609909.xyz 下载）。
-	if strings.TrimSpace(bundled) != "" {
-		return scan.BytesSource([]byte(bundled))
-	}
-	// 兜底才走网络下载。
 	return scan.FileOrURLSource{
-		LocalPath: file,
-		URL:       url,
+		LocalPath: officialIPsV4File,
+		URL:       officialIPsV4URL,
 		Client:    client,
 		Cache:     true,
 	}
@@ -217,15 +198,7 @@ func loadLocationsWith(ctx context.Context, logf func(string, ...any), fetch fun
 		logLocationsFailure(logf, "读取", err)
 		return nil
 	}
-	// 内嵌位置数据兜底：下载源不可达时也能回填 DC 位置。
-	if len(bundledLocations) > 0 {
-		bundledFetch := func(context.Context, string) ([]byte, error) {
-			return bundledLocations, nil
-		}
-		loc, err = geo.LoadOrDownloadLocations(ctx, runtimepath.Resolve(locationsCachePath), bundledFetch)
-	} else {
-		loc, err = geo.LoadOrDownloadLocations(ctx, runtimepath.Resolve(locationsCachePath), fetch)
-	}
+	loc, err = geo.LoadOrDownloadLocations(ctx, runtimepath.Resolve(locationsCachePath), fetch)
 	if err != nil {
 		logLocationsFailure(logf, "加载", err)
 		return nil
